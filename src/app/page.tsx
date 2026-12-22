@@ -221,10 +221,10 @@ export default function OpsConsolePage() {
       <header className="border-b bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold tracking-tight">
-            Dellivery NDR Rescue — Ops Console
+            Dellivery NDR Rescue 
           </h1>
           <p className="text-xs text-slate-500">
-            Live NDR recovery, human takeover, 1-reminder cap &amp; event timeline
+            Built by Asmita to track Live NDR recovery, human takeover, 1-reminder cap &amp; event timeline
           </p>
         </div>
         <div className="flex items-center gap-3">
