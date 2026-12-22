@@ -145,14 +145,15 @@ const TOOLS: Groq.Chat.Completions.ChatCompletionTool[] = [
 export async function runAgentTurn(
   ndr: NdrEvent,
   history: ChatMessage[],
-  latestUserMessage: string
+  latestUserMessage: string,
+  tmsApiKey?: string
 ): Promise<AgentTurnResult> {
   const actions: AgentActionLog[] = [];
   let status: AgentTurnResult["status"] = "open";
 
   // 1. Immediate deterministic STOP / opt-out handling
   if (isOptOutMessage(latestUserMessage)) {
-    const res = await optOutShipment(ndr.awb);
+    const res = await optOutShipment(ndr.awb, tmsApiKey);
     actions.push({ tool: "opt_out_shipment", args: {}, result: res });
     return {
       reply:
@@ -247,7 +248,7 @@ BUSINESS & SAFETY RULES:
 
       try {
         if (fnName === "check_pincode") {
-          result = await checkPincode(String(args.pincode || ""));
+          result = await checkPincode(String(args.pincode || ""), tmsApiKey);
         } else if (fnName === "schedule_reattempt") {
           const date = String(args.date || "");
           const slot = String(args.slot || "afternoon") as Slot;
@@ -255,34 +256,45 @@ BUSINESS & SAFETY RULES:
           if (!check.valid) {
             result = { ok: false, error: check.reason };
           } else {
-            result = await scheduleReattempt(ndr.awb, {
-              date,
-              slot,
-              note: args.note ? String(args.note) : "Scheduled via NDR rescue agent",
-            });
+            result = await scheduleReattempt(
+              ndr.awb,
+              {
+                date,
+                slot,
+                note: args.note
+                  ? String(args.note)
+                  : "Scheduled via NDR rescue agent",
+              },
+              tmsApiKey
+            );
             status = "resolved";
           }
         } else if (fnName === "update_address") {
           const pincode = String(args.pincode || "");
-          const pinCheck = await checkPincode(pincode);
+          const pinCheck = await checkPincode(pincode, tmsApiKey);
           if (pinCheck.serviceable === false) {
             result = { ok: false, error: `Pincode ${pincode} is not serviceable.` };
           } else {
-            result = await updateAddress(ndr.awb, {
-              line1: String(args.line1 || ""),
-              landmark: String(args.landmark || ""),
-              city: String(args.city || ""),
-              pincode,
-            });
+            result = await updateAddress(
+              ndr.awb,
+              {
+                line1: String(args.line1 || ""),
+                landmark: String(args.landmark || ""),
+                city: String(args.city || ""),
+                pincode,
+              },
+              tmsApiKey
+            );
             status = "resolved";
           }
         } else if (fnName === "switch_to_prepaid") {
-          result = await switchToPrepaid(ndr.awb);
+          result = await switchToPrepaid(ndr.awb, tmsApiKey);
           status = "resolved";
         } else if (fnName === "mark_rto") {
           result = await markRto(
             ndr.awb,
-            String(args.reason || "Customer refused order")
+            String(args.reason || "Customer refused order"),
+            tmsApiKey
           );
           status = "rto";
         }

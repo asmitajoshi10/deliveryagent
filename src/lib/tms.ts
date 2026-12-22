@@ -3,7 +3,6 @@ import crypto from "crypto";
 
 const TMS_BASE_URL =
   process.env.TMS_BASE_URL || "https://d2fx6o52qv8n2b.cloudfront.net";
-const TMS_API_KEY = process.env.TMS_API_KEY || "";
 
 // ==========================================
 // 1. Simple Rate Limiter (max 28 req / min)
@@ -41,21 +40,32 @@ function sleep(ms: number): Promise<void> {
 interface TmsRequestOptions extends RequestInit {
   idempotencyKey?: string;
   maxRetries?: number;
+  apiKey?: string;
 }
 
 async function tmsFetch<T>(
   path: string,
   options: TmsRequestOptions = {}
 ): Promise<T> {
-  if (!TMS_API_KEY) {
-    throw new Error("TMS_API_KEY is missing in environment variables (.env.local).");
+  const {
+    idempotencyKey,
+    maxRetries = 4,
+    apiKey: overrideKey,
+    headers = {},
+    ...rest
+  } = options;
+
+  const token = overrideKey || process.env.TMS_API_KEY || "";
+  if (!token) {
+    throw new Error(
+      "TMS_API_KEY is missing in environment variables (.env.local) and no per-request apiKey was provided."
+    );
   }
 
-  const { idempotencyKey, maxRetries = 4, headers = {}, ...rest } = options;
   const url = `${TMS_BASE_URL}${path}`;
 
   const reqHeaders: Record<string, string> = {
-    Authorization: `Bearer ${TMS_API_KEY}`,
+    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
     ...(headers as Record<string, string>),
   };
@@ -201,31 +211,39 @@ export async function listNdrEvents(params: {
   page?: number;
   perPage?: number;
   awb?: string;
+  apiKey?: string;
 } = {}) {
   const qs = new URLSearchParams();
   if (params.status) qs.set("status", params.status);
   if (params.page) qs.set("page", String(params.page));
   if (params.perPage) qs.set("per_page", String(params.perPage));
   if (params.awb) qs.set("awb", params.awb);
-  return tmsFetch<NdrListResponse>(`/v1/ndr?${qs.toString()}`);
+  return tmsFetch<NdrListResponse>(`/v1/ndr?${qs.toString()}`, {
+    apiKey: params.apiKey,
+  });
 }
 
 /** Get shipment details, status, and timeline */
-export async function getShipment(awb: string) {
-  return tmsFetch<Record<string, unknown>>(`/v1/shipments/${encodeURIComponent(awb)}`);
+export async function getShipment(awb: string, apiKey?: string) {
+  return tmsFetch<Record<string, unknown>>(
+    `/v1/shipments/${encodeURIComponent(awb)}`,
+    { apiKey }
+  );
 }
 
 /** Check pincode serviceability before updating an address */
-export async function checkPincode(pincode: string) {
+export async function checkPincode(pincode: string, apiKey?: string) {
   return tmsFetch<Record<string, unknown>>(
-    `/v1/pincodes/${encodeURIComponent(pincode)}`
+    `/v1/pincodes/${encodeURIComponent(pincode)}`,
+    { apiKey }
   );
 }
 
 /** Schedule a re-attempt (validates IST window & no Sundays + sends Idempotency-Key) */
 export async function scheduleReattempt(
   awb: string,
-  payload: { date: string; slot: Slot; note?: string }
+  payload: { date: string; slot: Slot; note?: string },
+  apiKey?: string
 ) {
   const check = isValidReattemptDate(payload.date);
   if (!check.valid) {
@@ -237,6 +255,7 @@ export async function scheduleReattempt(
     {
       method: "POST",
       idempotencyKey: key,
+      apiKey,
       body: JSON.stringify(payload),
     }
   );
@@ -245,7 +264,8 @@ export async function scheduleReattempt(
 /** Update customer address (verifies pincode serviceability first) */
 export async function updateAddress(
   awb: string,
-  payload: { line1: string; landmark: string; city: string; pincode: string }
+  payload: { line1: string; landmark: string; city: string; pincode: string },
+  apiKey?: string
 ) {
   const key = makeIdempotencyKey(
     awb,
@@ -257,58 +277,66 @@ export async function updateAddress(
     {
       method: "POST",
       idempotencyKey: key,
+      apiKey,
       body: JSON.stringify(payload),
     }
   );
 }
 
 /** Switch payment mode from COD to prepaid */
-export async function switchToPrepaid(awb: string) {
+export async function switchToPrepaid(awb: string, apiKey?: string) {
   const key = makeIdempotencyKey(awb, "payment-mode", "prepaid");
   return tmsFetch<Record<string, unknown>>(
     `/v1/shipments/${encodeURIComponent(awb)}/payment-mode`,
     {
       method: "POST",
       idempotencyKey: key,
+      apiKey,
       body: JSON.stringify({ mode: "prepaid" }),
     }
   );
 }
 
 /** Mark shipment for Return-to-Origin (RTO) */
-export async function markRto(awb: string, reason: string) {
+export async function markRto(awb: string, reason: string, apiKey?: string) {
   const key = makeIdempotencyKey(awb, "rto", reason);
   return tmsFetch<Record<string, unknown>>(
     `/v1/shipments/${encodeURIComponent(awb)}/rto`,
     {
       method: "POST",
       idempotencyKey: key,
+      apiKey,
       body: JSON.stringify({ reason }),
     }
   );
 }
 
 /** Opt customer out immediately (STOP compliance) */
-export async function optOutShipment(awb: string) {
+export async function optOutShipment(awb: string, apiKey?: string) {
   const key = makeIdempotencyKey(awb, "opt-out", "STOP");
   return tmsFetch<Record<string, unknown>>(
     `/v1/shipments/${encodeURIComponent(awb)}/opt-out`,
     {
       method: "POST",
       idempotencyKey: key,
+      apiKey,
       body: JSON.stringify({}),
     }
   );
 }
 
 /** Create a fresh NDR event for testing */
-export async function createSandboxNdr(payload: {
-  reason_code: string;
-  language: string;
-  customer_name: string;
-}) {
+export async function createSandboxNdr(
+  payload: {
+    reason_code: string;
+    language: string;
+    customer_name: string;
+  },
+  apiKey?: string
+) {
   return tmsFetch<Record<string, unknown>>(`/v1/sandbox/ndr`, {
     method: "POST",
+    apiKey,
     body: JSON.stringify(payload),
   });
 }
