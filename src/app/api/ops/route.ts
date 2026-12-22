@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     // 2. Send the single allowed reminder (enforces 1-reminder cap)
     if (action === "reminder") {
       const result = sendOneReminder(conversationId);
-      if (!result.ok) {
+      if (!result.sent) {
         return NextResponse.json({ error: result.reason }, { status: 400 });
       }
       return NextResponse.json({ ok: true, conversation: conv });
